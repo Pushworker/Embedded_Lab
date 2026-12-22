@@ -1,29 +1,30 @@
 /* USER CODE BEGIN Header */
 /**
- ******************************************************************************
- * @file           : main.c
- * @brief          : Main program body
- ******************************************************************************
- * @attention
- *
- * Copyright (c) 2026 STMicroelectronics.
- * All rights reserved.
- *
- * This software is licensed under terms that can be found in the LICENSE file
- * in the root directory of this software component.
- * If no LICENSE file comes with this software, it is provided AS-IS.
- *
- ******************************************************************************
- */
+  ******************************************************************************
+  * @file           : main.c
+  * @brief          : Main program body
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "tim.h"
 #include "usart.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "protocol.h"
+#include "motor.h"
 
 /* USER CODE END Includes */
 
@@ -56,24 +57,7 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-// �������״�?
-typedef enum
-{
-  WAIT_HEAD,
-  WAIT_CMD,
-  WAIT_DATA,
-  WAIT_CHECK,
-  WAIT_TAIL
-} ParseState;
 
-ParseState state = WAIT_HEAD;
-uint8_t rx_cmd = 0;
-uint8_t rx_data = 0;
-uint8_t rx_buffer = 0; // ���յ��ֽڵĻ���
-
-// ��־λ����������ѭ����ִ�ж���
-uint8_t motor_updated_flag = 0;
-uint8_t target_speed = 0;
 /* USER CODE END 0 */
 
 /**
@@ -106,9 +90,9 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART1_UART_Init();
+  MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
-  // ������һ�ν����жϣ�ÿ���յ�1���ֽڴ���һ�Σ�
-  HAL_UART_Receive_IT(&huart1, &rx_buffer, 1);
+  Motor_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -116,10 +100,9 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+    
     /* USER CODE BEGIN 3 */
-   HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
-   HAL_Delay(500); 
+    
   }
   /* USER CODE END 3 */
 }
@@ -164,64 +147,7 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-// ���ڽ�������жϻص�����?
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
-{
-  if (huart->Instance == USART1) // ȷ���Ǵ���1�������ж�
-  {
-    uint8_t byte = rx_buffer; // ȡ���ڴ�����ֽ�?
 
-    switch (state)
-    {
-    case WAIT_HEAD:
-      if (byte == FRAME_HEAD)
-        state = WAIT_CMD;
-      break;
-
-    case WAIT_CMD:
-      rx_cmd = byte;
-      state = WAIT_DATA;
-      break;
-
-    case WAIT_DATA:
-      rx_data = byte;
-      state = WAIT_CHECK;
-      break;
-
-    case WAIT_CHECK:
-      if (byte == CALC_CHECK(rx_cmd, rx_data))
-      {
-        state = WAIT_TAIL; // У��ͨ�����Ȱ�β
-      }
-      else
-      {
-        state = WAIT_HEAD; // У��ʧ�ܣ���ͷ����
-      }
-      break;
-
-    case WAIT_TAIL:
-      if (byte == FRAME_TAIL)
-      {
-        // ��������һ֡������ָ��
-        if (rx_cmd == CMD_LED)
-        {
-          if (rx_data == 1)
-            HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5); // ����LED��PA5����������ת����
-        }
-        else if (rx_cmd == CMD_MOTOR)
-        {
-          target_speed = rx_data;
-          motor_updated_flag = 1; // ֪ͨ��ѭ��ȥ�����?
-        }
-      }
-      state = WAIT_HEAD; // ������Σ�������һ֡�����¿��?
-      break;
-    }
-
-    // ��������Ҫ���ٴο��������жϣ��ȴ���һ���ֽ�
-    HAL_UART_Receive_IT(&huart1, &rx_buffer, 1);
-  }
-}
 /* USER CODE END 4 */
 
 /**
