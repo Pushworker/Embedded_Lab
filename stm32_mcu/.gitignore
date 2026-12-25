@@ -1,8 +1,11 @@
-# 编译产物与中间文件
+# VS Code 工作区
+*.code-workspace
+Embedded_Lab-code-workspace/
+
+# 编译产物
 build/
 cmake-build-*/
 CMakeFiles/
-CMakeCache.txt
 *.o
 *.obj
 *.d
@@ -13,16 +16,3 @@ CMakeCache.txt
 *.map
 *.exe
 *.out
-*.axf
-
-# IDE / 编辑器配置
-.vscode/
-.idea/
-
-# 系统/临时文件
-Thumbs.db
-.DS_Store
-*.log
-
-# 旁边的无关工作区（如果也在同一仓库内）
-Embedded_Lab-code-workspace/
