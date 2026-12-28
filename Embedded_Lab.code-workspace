@@ -1,0 +1,14 @@
+{
+  "folders": [
+    { "name": "STM32", "path": "./stm32_mcu" },
+    { "name": "ESP32", "path": "./esp32_ctrl" },
+    { "name": "SharedProtocol", "path": "./shared_protocol" }
+  ],
+  "settings": {
+    "cmake.configureOnOpen": false,
+    "files.exclude": {
+      "**/.pio": true,
+      "**/build": true
+    }
+  }
+}

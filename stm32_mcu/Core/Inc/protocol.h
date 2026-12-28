@@ -1,14 +1,14 @@
 #ifndef __PROTOCOL_H
 #define __PROTOCOL_H
 
-#define FRAME_HEAD 0xAA
-#define FRAME_TAIL 0x55
+#define FRAME_HEAD 0xAA // å¸§å¤´
+#define FRAME_TAIL 0x55 // å¸§å°¾
 
-// ¶¨ÒåÖ¸Áî
-#define CMD_MOTOR  0x01  // ¿ØÖÆµç»ú
-#define CMD_LED    0x02  // ¿ØÖÆLED
+// å‘½ä»¤å­—å®šä¹‰
+#define CMD_MOTOR 0x01 // ç”µæœºæ§åˆ¶å‘½ä»¤
+#define CMD_LED 0x02   // LED æ§åˆ¶å‘½ä»¤
 
-// Ğ£Ñéºê£º°üÍ· ^ Ö¸Áî ^ Êı¾İ
+// æ ¡éªŒå’Œè®¡ç®—ï¼šå¸§å¤´ ^ å‘½ä»¤å­— ^ æ•°æ®
 #define CALC_CHECK(cmd, data) (FRAME_HEAD ^ (cmd) ^ (data))
 
 #endif
