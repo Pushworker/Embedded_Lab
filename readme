@@ -1,36 +1,105 @@
-# ? Embedded_Lab: STM32 & Luckfox �칹˫��ͨ����Ŀ
+# 基于 STM32 与 ESP32 的智能窗帘控制系统
 
 ![C](https://img.shields.io/badge/Language-C-blue.svg)
 ![CMake](https://img.shields.io/badge/Build-CMake-red.svg)
-![Linux](https://img.shields.io/badge/Platform-Linux%20%7C%20Bare--Metal-green.svg)
+![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6-green.svg)
+![Wireless](https://img.shields.io/badge/Wireless-ESP32-orange.svg)
 
-## ��Ŀ���
-����Ŀ��һ������**��Ե����ܹ�**���칹˫�˿���ϵͳ��ּ��ͨ���ִ���ҵ��Ƕ��ʽ������������ʵ����λ����Linux������λ����MCU�����ȶ�Эͬ���ơ�
+## 项目简介
 
-*   **��λ����STM32F103��**������ʵʱ��Ҫ��ߵĵײ�Ӳ�����ƣ����� PWM��LED ���ƣ�������״̬��ʵ�ָ�³���Ĵ���Э�������
-*   **��λ����Luckfox Pico��**���������� Linux ϵͳ�����������߼�������ڽ�����Ӿ�ʶ��UI ��������ͨ�� UART ����λ��ͨ�š�
+本项目为基于 **STM32F103C8T6 + ESP32** 的智能窗帘控制系统。系统采用“底层实时控制 + 无线通信网关”的分层架构：
 
-##  ���ļ���ջ�빤����
+- **下位机（STM32F103C8T6）**：负责电机 PWM 调速、正反转、限位保护、按键输入、状态机控制、超时/故障保护，以及与 ESP32 的 UART 协议通信。
+- **上位机/通信网关（ESP32）**：负责 Wi-Fi / MQTT / Web / 手机端交互，将远程指令转换为串口协议帧发送给 STM32，并转发 STM32 的状态信息。
+- **共享协议（SharedProtocol）**：STM32 与 ESP32 共用同一份串口协议头文件，保证帧格式、命令字和校验算法一致。
 
-*   **��������**��VS Code + CMake + Ninja
-*   **������**��ARM GNU Toolchain (arm-none-eabi-gcc) 
-*   **MCU ���**��STM32 HAL �� (������ STM32CubeMX ����)
-*   **��¼��ʽ**������ ISP (FlyMcu) / OpenOCD
-*   **�汾����**��Git
+## 系统功能
 
-## ? ͨ��Э��淶
-�����Զ���� 5 �ֽڶ���֡�ṹ����Ч��ֹ���ݶ����ʹ�λ��
-| �ֽ�λ�� | ���� | ���� | ʾ��ֵ |
-| :---: | :---: | :--- | :---: |
-| Byte 0 | HEAD | ֡ͷ | `0xAA` |
-| Byte 1 | CMD | ָ���� (����Ƶ��/�ƹ�) | `0x01` |
-| Byte 2 | DATA | �����غ� | `0x64` (100) |
-| Byte 3 | CHECK | У��� (HEAD^CMD^DATA) | `0x9A` |
-| Byte 4 | TAIL | ֡β | `0x55` |
+- 窗帘开 / 关 / 停控制
+- TB6612 直流电机驱动与 PWM 调速
+- 全开 / 全关限位开关检测与软件消抖
+- 本地按键控制（开 / 关 / 停）
+- 运行超时与故障保护
+- PC13 LED 状态指示
+- USART1 自定义帧协议收发
+- ESP32 无线接入与远程控制（规划/联调中）
 
-## �ֿ�Ŀ¼�ṹ
+## 核心技术栈与工具链
+
+| 模块 | 工具 / 技术 |
+|---|---|
+| 开发环境 | VS Code + STM32CubeMX |
+| 构建系统 | CMake + Ninja |
+| 编译器 | ARM GNU Toolchain (`arm-none-eabi-gcc`) |
+| MCU 框架 | STM32F1xx HAL 库 |
+| 调试工具 | 正点原子串口调试助手 / USB-TTL (CH340) |
+| 烧录方式 | ST-Link / OpenOCD / 串口 ISP |
+| ESP32 开发 | Arduino IDE（计划使用 ESP32 Arduino Core） |
+| 版本控制 | Git |
+
+## 硬件引脚分配（STM32F103C8T6）
+
+| 功能 | 引脚 | 配置 |
+|---|---|---|
+| 电机 PWM (PWMA) | PA6 | TIM3_CH1 PWM 10kHz |
+| 电机方向 AIN1 | PA7 | GPIO_Output |
+| 电机方向 AIN2 | PB0 | GPIO_Output |
+| 电机使能 STBY | PB1 | GPIO_Output |
+| 全开限位 | PB10 | GPIO_Input + Pull-up，接地触发 |
+| 全关限位 | PB11 | GPIO_Input + Pull-up，接地触发 |
+| 开按键 | PB12 | GPIO_Input + Pull-up，接地触发 |
+| 关按键 | PB13 | GPIO_Input + Pull-up，接地触发 |
+| 停按键 | PB14 | GPIO_Input + Pull-up，接地触发 |
+| 串口通信 ESP32 | PA9 / PA10 | USART1_TX / USART1_RX，115200 8N1 |
+| 状态 LED | PC13 | GPIO_Output |
+
+电机驱动采用 **TB6612**，A 通道驱动一路直流电机。
+
+## 通信协议规范
+
+采用 5 字节定长帧结构：
+
+| 字节位置 | 名称 | 含义 |
+| :---: | :---: | :--- |
+| Byte 0 | HEAD | 帧头 `0xAA` |
+| Byte 1 | CMD | 指令码 |
+| Byte 2 | DATA | 数据载荷 |
+| Byte 3 | CHECK | 校验：`HEAD ^ CMD ^ DATA` |
+| Byte 4 | TAIL | 帧尾 `0x55` |
+
+### 命令定义
+
+| 指令 | 值 | DATA 含义 |
+|---|---|---|
+| `CMD_MOTOR` | `0x01` | 电机测试速度 0~100 |
+| `CMD_LED` | `0x02` | `1` 翻转测试 LED |
+| `CMD_CURTAIN` | `0x03` | `0` 停，`1` 开，`2` 关 |
+| `CMD_QUERY` | `0x04` | 查询状态 |
+| `CMD_STATUS` | `0x81` | 上报当前状态/开合度 |
+| `CMD_FAULT` | `0x82` | 上报故障码 |
+
+### 示例帧
+
+- 打开窗帘：`AA 03 01 A8 55`
+- 关闭窗帘：`AA 03 02 AB 55`
+- 停止窗帘：`AA 03 00 A9 55`
+- 查询状态：`AA 04 00 AE 55`
+- 翻转测试 LED：`AA 02 01 A9 55`
+
+校验计算示例：`0xAA ^ 0x03 ^ 0x01 = 0xA8`。
+
+## 仓库目录结构
+
 ```text
 Embedded_Lab/
-������ stm32_mcu/       # STM32 ��λ������ (C���� / CMake)
-������ luckfox_app/     # Luckfox ��λ������ (������)
-������ shared_protocol/ # ���˹��õ�Э��ͷ�ļ� (protocol.h)
+├── stm32_mcu/        # STM32 下位机工程（CubeMX + CMake + HAL）
+│   ├── Core/
+│   │   ├── Inc/      # main.h、motor.h、input.h、curtain.h 等
+│   │   └── Src/      # main.c、motor.c、input.c、curtain.c 等
+│   ├── cmake/
+│   ├── CMakeLists.txt
+│   └── CMakePresets.json
+├── esp32_ctrl/       # ESP32 上位机/通信网关工程（Arduino IDE）
+├── SharedProtocol/   # STM32 与 ESP32 共用协议头文件
+│   └── protocol.h
+└── readme.md
