@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "i2c.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
@@ -28,6 +29,7 @@
 #include "input.h"
 #include "curtain.h"
 #include "uart_comm.h"
+#include "oled.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -93,23 +95,27 @@ int main(void)
   MX_GPIO_Init();
   MX_USART1_UART_Init();
   MX_TIM3_Init();
-  
+  MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
- Motor_Init();
- Curtain_Init();
- UartComm_Init();
+  Motor_Init();
+  Curtain_Init();
+  UartComm_Init();
+  OLED_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-         uint32_t now = HAL_GetTick();
+    uint32_t now = HAL_GetTick();
     static uint32_t last_tick = 0;
     static uint32_t last_blink_tick = 0;
+    static uint32_t last_oled_tick = 0;
 
     if (now - last_tick >= 10U)
     {
@@ -137,6 +143,13 @@ int main(void)
     else
     {
       HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
+    }
+
+    /* 每 300ms 刷新一次 OLED，不要每圈都刷，否则拖慢主循环 */
+    if (now - last_oled_tick >= 300U)
+    {
+      last_oled_tick = now;
+      OLED_ShowCurtainStatus((uint8_t)Curtain_GetState());
     }
   }
   /* USER CODE END 3 */
