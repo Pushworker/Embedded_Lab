@@ -27,6 +27,7 @@
 #include "motor.h"
 #include "input.h"
 #include "curtain.h"
+#include "uart_comm.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -92,10 +93,11 @@ int main(void)
   MX_GPIO_Init();
   MX_USART1_UART_Init();
   MX_TIM3_Init();
+  
   /* USER CODE BEGIN 2 */
  Motor_Init();
  Curtain_Init();
-
+ UartComm_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -105,8 +107,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-         /* PC13 指示：运行中常亮，停止灭，故障慢闪 */
-    uint32_t now = HAL_GetTick();
+         uint32_t now = HAL_GetTick();
     static uint32_t last_tick = 0;
     static uint32_t last_blink_tick = 0;
 
@@ -116,6 +117,8 @@ int main(void)
       Input_Update();
       Curtain_Update();
     }
+
+    UartComm_Process();
 
     /* PC13 指示：停止灭，运行常亮，故障 200ms 慢闪 */
     if (Curtain_GetState() == CURTAIN_FAULT)
@@ -138,6 +141,7 @@ int main(void)
   }
   /* USER CODE END 3 */
 }
+
 /**
   * @brief System Clock Configuration
   * @retval None
