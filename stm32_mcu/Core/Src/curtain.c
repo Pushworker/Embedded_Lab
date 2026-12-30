@@ -3,7 +3,7 @@
 #include "input.h"
 
 #define CURTAIN_SPEED        60U
-#define CURTAIN_TIMEOUT_MS 3000U
+#define CURTAIN_TIMEOUT_MS 15000U
 
 static CurtainState curtain_state = CURTAIN_STOPPED;
 static uint32_t run_start_tick = 0;
