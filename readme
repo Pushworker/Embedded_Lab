@@ -103,3 +103,27 @@ Embedded_Lab/
 ├── SharedProtocol/   # STM32 与 ESP32 共用协议头文件
 │   └── protocol.h
 └── readme.md
+
+# 关于怎么使用我的代码
+## 这个项目可以分成两个部分烧录，一个是执行部分：stm32；另一个是esp32。
+### stm32部分
++ 先介绍stm32的烧录，将我的代码拉取到本地后，用vscode打开。找到stm32_mcu这个文件夹，该文件夹中存放的是烧录进stm32的文件。
+
+### esp32部分
++ 将我的代码拉取到本地后，用vscode打开。找到esp32_ctrl文件夹，把该文件夹下的esp32_ctrl.ino 用Arduino IDE打开烧录即可。
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
