@@ -75,6 +75,12 @@ static void UartComm_SendStatus(void)
 {
   uint8_t st = (uint8_t)Curtain_GetState();
   UartComm_SendFrame(CMD_STATUS, st);
+  
+}
+
+void UartComm_ReportStatus(void)
+{
+  UartComm_SendStatus();
 }
 
 /* 重新挂接收的公共函数，防止 HAL 锁未释放导致挂载失败 */
@@ -152,7 +158,7 @@ void UartComm_Process(void)
   }
 
   /* 每 500ms 主动上报一次状态（现在可安全开启，不会再卡死接收） */
-  /*
+  
   static uint32_t last_report_tick = 0;
   uint32_t now = HAL_GetTick();
 
@@ -160,7 +166,7 @@ void UartComm_Process(void)
   {
     last_report_tick = now;
     UartComm_SendStatus();
-  }*/
+  }
 }
 
 /* 串口接收完成回调：每收到 1 字节进一次 */

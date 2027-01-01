@@ -102,7 +102,7 @@ int main(void)
   Motor_Init();
   Curtain_Init();
   UartComm_Init();
-  //OLED_Init();
+  OLED_Init();
   /* USER CODE END 2 */
 
   /* Init scheduler */

@@ -5,5 +5,8 @@
 
 void UartComm_Init(void);
 void UartComm_Process(void);
+void UartComm_ReportStatus(void);
+
+
 
 #endif
