@@ -133,36 +133,33 @@ void StartHeartbeatTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+/* USER CODE BEGIN Application */
 void StartControlTask(void *argument)
 {
   /* USER CODE BEGIN StartControlTask */
   uint32_t last_oled_tick = 0;
   uint32_t last_blink_tick = 0;
+  CurtainState last_state = CURTAIN_STOPPED;
 
-    for (;;)
+  for (;;)
   {
     uint32_t now = HAL_GetTick();
-    static uint32_t last_oled_tick = 0;
-    static uint32_t last_blink_tick = 0;
 
-    /* 记录更新前状态，用来检测超时、限位、按键引起的跳变 */
-    CurtainState s_before = Curtain_GetState();
-
+    /* ---- 10ms 核心控制 ---- */
     Input_Update();
     Curtain_Update();
+    UartComm_Process();
 
-    CurtainState s_after = Curtain_GetState();
-    if (s_after != s_before)
+    /* ---- 状态变化主动上报（超时/限位/按键停） ---- */
+    CurtainState cur = Curtain_GetState();
+    if (cur != last_state)
     {
-      /* 超时进 FAULT、限位停止、按键变化，立刻主动上报 */
+      last_state = cur;
       UartComm_ReportStatus();
     }
 
-    /* 串口命令处理：内部处理完命令本身已经回状态 */
-    UartComm_Process();
-
-    /* PC13 指示：停止灭，运行常亮，故障 200ms 慢闪 */
-    if (Curtain_GetState() == CURTAIN_FAULT)
+    /* ---- PC13 状态指示 ---- */
+    if (cur == CURTAIN_FAULT)
     {
       if (now - last_blink_tick >= 200U)
       {
@@ -170,8 +167,7 @@ void StartControlTask(void *argument)
         HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
       }
     }
-    else if (Curtain_GetState() == CURTAIN_OPENING ||
-             Curtain_GetState() == CURTAIN_CLOSING)
+    else if (cur == CURTAIN_OPENING || cur == CURTAIN_CLOSING)
     {
       HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
     }
@@ -180,13 +176,14 @@ void StartControlTask(void *argument)
       HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
     }
 
-    /* OLED 300ms 刷新 */
-    if (now - last_oled_tick >= 3000U)
+    /* ---- OLED 300ms 刷新 ---- */
+    if (now - last_oled_tick >= 300U)
     {
       last_oled_tick = now;
-      OLED_ShowCurtainStatus((uint8_t)Curtain_GetState());
+      OLED_ShowCurtainStatus((uint8_t)cur);
     }
 
+    /* ---- 让出 CPU，10ms 周期 ---- */
     osDelay(10);
   }
   /* USER CODE END StartControlTask */

@@ -191,40 +191,48 @@ void OLED_ShowString(uint8_t x, uint8_t page, const char *str)
 }
 
 /* 方便主程序直接显示窗帘状态 */
+static void OLED_ShowUInt3(uint8_t x, uint8_t page, uint16_t v)
+{
+  char buf[4];
+  if (v > 999U) v = 999U;
+  buf[0] = (char)('0' + (v / 100U) % 10U);
+  buf[1] = (char)('0' + (v / 10U)  % 10U);
+  buf[2] = (char)('0' + (v % 10U));
+  buf[3] = '\0';
+  OLED_ShowString(x, page, buf);
+}
+
 void OLED_ShowCurtainStatus(uint8_t state)
 {
   OLED_Clear();
 
   OLED_ShowString(0, 0, "SMART CURTAIN");
-  OLED_ShowString(0, 1, "----------------");
 
-  /* 状态行 */
-  OLED_ShowString(0, 2, "STATE: ");
+  OLED_ShowString(0, 1, "STATE: ");
   switch (state)
   {
-  case CURTAIN_STOPPED: OLED_ShowString(42, 2, "STOPPED"); break;
-  case CURTAIN_OPENING: OLED_ShowString(42, 2, "OPENING"); break;
-  case CURTAIN_CLOSING: OLED_ShowString(42, 2, "CLOSING"); break;
-  case CURTAIN_FAULT:   OLED_ShowString(42, 2, "FAULT  "); break;
-  default:              OLED_ShowString(42, 2, "UNKNOWN"); break;
+  case CURTAIN_STOPPED: OLED_ShowString(42, 1, "STOPPED"); break;
+  case CURTAIN_OPENING: OLED_ShowString(42, 1, "OPENING"); break;
+  case CURTAIN_CLOSING: OLED_ShowString(42, 1, "CLOSING"); break;
+  case CURTAIN_FAULT:   OLED_ShowString(42, 1, "FAULT  "); break;
+  default:              OLED_ShowString(42, 1, "UNKNOWN"); break;
   }
 
-  /* 电机动作行 */
-  OLED_ShowString(0, 3, "MOTOR: ");
-  if (state == CURTAIN_OPENING)
-    OLED_ShowString(42, 3, "FWD    ");
-  else if (state == CURTAIN_CLOSING)
-    OLED_ShowString(42, 3, "REV    ");
-  else
-    OLED_ShowString(42, 3, "STOP   ");
+  /* 位置百分比：0~100 */
+  OLED_ShowString(0, 2, "POS : ");
+  OLED_ShowUInt3(36, 2, Curtain_GetPositionPercent());
+  OLED_ShowString(60, 2, "%");
 
-  /* 限位状态：O=全开限位 C=全关限位，1=触发 0=未触发 */
+  OLED_ShowString(0, 3, "MOTOR: ");
+  if (state == CURTAIN_OPENING)      OLED_ShowString(42, 3, "FWD    ");
+  else if (state == CURTAIN_CLOSING) OLED_ShowString(42, 3, "REV    ");
+  else                               OLED_ShowString(42, 3, "STOP   ");
+
   OLED_ShowString(0, 4, "LIM O:");
   OLED_ShowChar(36, 4, Input_LimitOpen() ? '1' : '0');
   OLED_ShowString(48, 4, " C:");
   OLED_ShowChar(72, 4, Input_LimitClose() ? '1' : '0');
 
-  /* 串口与故障行 */
   OLED_ShowString(0, 5, "UART:115200");
 
   OLED_ShowString(0, 6, "ERR : ");
