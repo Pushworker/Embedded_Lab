@@ -22,13 +22,14 @@
 #include "task.h"
 #include "main.h"
 #include "cmsis_os.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include "protocol.h"
 #include "input.h"
 #include "curtain.h"
 #include "uart_comm.h"
 #include "oled.h"
-/* Private includes ----------------------------------------------------------*/
-/* USER CODE BEGIN Includes */
-
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -48,11 +49,21 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-  osThreadId_t controlTaskHandle;
+osThreadId_t controlTaskHandle;
 const osThreadAttr_t controlTask_attributes = {
   .name = "controlTask",
   .stack_size = 256 * 4,                 /* 约 1KB 栈 */
   .priority = (osPriority_t) osPriorityAboveNormal,
+};
+
+/* 串口命令队列：8 个元素，每个 uint16_t */
+osMessageQueueId_t curtainCmdQueue = NULL;
+
+osThreadId_t commTaskHandle;
+const osThreadAttr_t commTask_attributes = {
+  .name = "commTask",
+  .stack_size = 256 * 4,                    /* 约 1KB 栈 */
+  .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE END Variables */
 /* Definitions for heartbeatTask */
@@ -66,6 +77,7 @@ const osThreadAttr_t heartbeatTask_attributes = {
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
 void StartControlTask(void *argument);
+void StartCommTask(void *argument);
 /* USER CODE END FunctionPrototypes */
 
 void StartHeartbeatTask(void *argument);
@@ -96,6 +108,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
+  curtainCmdQueue = osMessageQueueNew(8U, sizeof(uint16_t), NULL);
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -105,6 +118,7 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   controlTaskHandle = osThreadNew(StartControlTask, NULL, &controlTask_attributes);
+  commTaskHandle = osThreadNew(StartCommTask, NULL, &commTask_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -133,32 +147,55 @@ void StartHeartbeatTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
-/* USER CODE BEGIN Application */
+
+void StartCommTask(void *argument)
+{
+  /* USER CODE BEGIN StartCommTask */
+  for (;;)
+  {
+    UartComm_Process();
+    osDelay(10);
+  }
+  /* USER CODE END StartCommTask */
+}
+
 void StartControlTask(void *argument)
 {
   /* USER CODE BEGIN StartControlTask */
   uint32_t last_oled_tick = 0;
   uint32_t last_blink_tick = 0;
-  CurtainState last_state = CURTAIN_STOPPED;
 
   for (;;)
   {
     uint32_t now = HAL_GetTick();
+    uint16_t packet;
 
-    /* ---- 10ms 核心控制 ---- */
-    Input_Update();
-    Curtain_Update();
-    UartComm_Process();
-
-    /* ---- 状态变化主动上报（超时/限位/按键停） ---- */
-    CurtainState cur = Curtain_GetState();
-    if (cur != last_state)
+    /* 1. 处理串口队列发来的窗帘命令 */
+    while (osMessageQueueGet(curtainCmdQueue, &packet, NULL, 0U) == osOK)
     {
-      last_state = cur;
-      UartComm_ReportStatus();
+      uint8_t cmd  = (uint8_t)(packet >> 8);
+      uint8_t data = (uint8_t)(packet & 0xFFU);
+
+      if (cmd == CMD_CURTAIN)
+      {
+        if (data == CURTAIN_OPEN)       Curtain_Open();
+        else if (data == CURTAIN_CLOSE) Curtain_Close();
+        else                            Curtain_Stop();
+      }
+      else if (cmd == CMD_MOTOR)
+      {
+        if (data == 0U)      Curtain_Stop();
+        else if (data == 1U) Curtain_Open();
+        else if (data == 2U) Curtain_Close();
+      }
     }
 
-    /* ---- PC13 状态指示 ---- */
+    /* 2. 本地输入与状态机 */
+    Input_Update();
+    Curtain_Update();
+
+    /* 3. PC13 状态指示 */
+    CurtainState cur = Curtain_GetState();
     if (cur == CURTAIN_FAULT)
     {
       if (now - last_blink_tick >= 200U)
@@ -176,14 +213,13 @@ void StartControlTask(void *argument)
       HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
     }
 
-    /* ---- OLED 300ms 刷新 ---- */
+    /* 4. OLED 300ms 刷新 */
     if (now - last_oled_tick >= 300U)
     {
       last_oled_tick = now;
       OLED_ShowCurtainStatus((uint8_t)cur);
     }
 
-    /* ---- 让出 CPU，10ms 周期 ---- */
     osDelay(10);
   }
   /* USER CODE END StartControlTask */

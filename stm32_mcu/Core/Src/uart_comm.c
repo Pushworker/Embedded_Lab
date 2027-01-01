@@ -103,62 +103,47 @@ void UartComm_Init(void)
 
 void UartComm_Process(void)
 {
-  /* 兜底：如果接收状态机空闲了，说明接收链停了，重新挂上 */
-  if (huart1.RxState == HAL_UART_STATE_READY)
-  {
-    UartComm_RestartRx();
-  }
-
   uint16_t packet;
 
-  /* 取出中断里收到的完整帧，短暂关中断避免被新帧覆盖 */
   __disable_irq();
   packet = pending_packet;
   pending_packet = 0;
   __enable_irq();
 
-  if (packet != 0)
+  if (packet != 0U)
   {
-    uint8_t cmd = (uint8_t)(packet >> 8);
-    uint8_t data = (uint8_t)(packet & 0xFF);
+    uint8_t cmd  = (uint8_t)(packet >> 8);
+    uint8_t data = (uint8_t)(packet & 0xFFU);
 
-    if (cmd == CMD_CURTAIN)
+    if (cmd == CMD_CURTAIN || cmd == CMD_MOTOR)
     {
-      if (data == CURTAIN_OPEN)
+      /* 不在这里动电机，发给 ControlTask 处理 */
+      if (curtainCmdQueue != NULL)
       {
-        Curtain_Open();
+        osMessageQueuePut(curtainCmdQueue, &packet, 0U, 0U);
       }
-      else if (data == CURTAIN_CLOSE)
-      {
-        Curtain_Close();
-      }
-      else
-      {
-        Curtain_Stop();
-      }
-    }
-    else if (cmd == CMD_MOTOR)
-    {
-      /* 兼容旧测试：0停止，1开，2关 */
-      if (data == 0)      Curtain_Stop();
-      else if (data == 1) Curtain_Open();
-      else if (data == 2) Curtain_Close();
     }
     else if (cmd == CMD_QUERY)
     {
-      /* 查询命令不需要额外动作，下面统一回状态 */
+      /* 查询直接回当前状态，串口只由 CommTask 发 */
+      UartComm_SendStatus();
     }
     else if (cmd == CMD_LED)
     {
-      /* 预留测试命令 */
+      /* 预留 */
     }
+  }
 
-    /* 每处理完一条有效命令，立刻回一帧当前状态，方便串口助手直接看到变化 */
+  /* 状态变化由 CommTask 轮询上报，替代原来 ControlTask 里的 UartComm_ReportStatus */
+  static CurtainState last_state = CURTAIN_STOPPED;
+  CurtainState cur = Curtain_GetState();
+  if (cur != last_state)
+  {
+    last_state = cur;
     UartComm_SendStatus();
   }
 
-  /* 每 500ms 主动上报一次状态（现在可安全开启，不会再卡死接收） */
-  
+  /* 周期上报 3000ms，保持 ESP32 5s 链路检测不超时 */
   static uint32_t last_report_tick = 0;
   uint32_t now = HAL_GetTick();
 
