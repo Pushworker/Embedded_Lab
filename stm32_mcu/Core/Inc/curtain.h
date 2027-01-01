@@ -18,11 +18,11 @@ void Curtain_Stop(void);
 void Curtain_Update(void);
 CurtainState Curtain_GetState(void);
 
-/* 位置：0~1000 表示 0.0%~100.0% */
-uint16_t Curtain_GetPositionPermille(void);
-/* 位置：0~100% */
-uint8_t Curtain_GetPositionPercent(void);
-/* 调试用：当前定点速度，单位 1/1000 位置单位/10ms */
-int32_t Curtain_GetVelocityQ(void);
+/* 0~100 设置目标位置，配合协议 DATA=0x80|percent */
+void Curtain_SetTargetPercent(uint8_t percent);
+
+uint16_t Curtain_GetPositionPermille(void); /* 0~1000 */
+uint8_t  Curtain_GetPositionPercent(void);  /* 0~100 */
+int32_t  Curtain_GetVelocityQ(void);
 
 #endif

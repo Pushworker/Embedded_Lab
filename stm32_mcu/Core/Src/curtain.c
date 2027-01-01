@@ -3,49 +3,41 @@
 #include "input.h"
 
 /* ================= 参数区 ================= */
-#define CURTAIN_POS_MAX        1000U     /* 0~1000 对应 0.0%~100.0% */
-#define CURTAIN_DT_MS          10U       /* ControlTask 周期 10ms */
+#define CURTAIN_POS_MAX        1000U
+#define CURTAIN_DT_MS          10U
 
-#define CURTAIN_TRAVEL_MS      10000U    /* 全行程时间，按实际窗帘标定 */
-#define CURTAIN_ACCEL_MS       1000U     /* 加速/减速时间 */
-#define CURTAIN_TIMEOUT_MS     15000U    /* 超时保护，需大于全行程 */
+#define CURTAIN_TRAVEL_MS      10000U   /* 全行程时间，按实际窗帘标定 */
+#define CURTAIN_ACCEL_MS       1000U    /* 单侧加速时间 */
+#define CURTAIN_TIMEOUT_MS     15000U   /* 必须大于全行程时间 */
 
-#define CURTAIN_VEL_SCALE      1000      /* 速度定点缩放：1/1000 位置单位/拍 */
-#define CURTAIN_PWM_MAX        75U       /* 最大 PWM 占空比 */
-#define CURTAIN_PWM_MIN        20U       /* 克服静摩擦的最小 PWM */
+#define CURTAIN_VEL_SCALE      1000
+#define CURTAIN_PWM_MAX        75U
+#define CURTAIN_PWM_MIN        20U
 
-/* 梯形速度参数计算：
- * T = 全行程/10ms 拍数
- * Ta = 加速时间/10ms 拍数
- * vmax = 2D / (T + Ta)
+/* T = 全行程拍数，Ta = 单侧加速拍数
+ * 梯形面积 D = vmax * (T - Ta)
+ * 所以 vmax = D / (T - Ta)
  */
 #define CURTAIN_T_TICKS   (CURTAIN_TRAVEL_MS / CURTAIN_DT_MS)
 #define CURTAIN_TA_TICKS  (CURTAIN_ACCEL_MS / CURTAIN_DT_MS)
-#define CURTAIN_VMAX_Q    ((2 * (int32_t)CURTAIN_POS_MAX * CURTAIN_VEL_SCALE) / \
-                           ((int32_t)CURTAIN_T_TICKS + (int32_t)CURTAIN_TA_TICKS))
+#define CURTAIN_VMAX_Q    (((int32_t)CURTAIN_POS_MAX * CURTAIN_VEL_SCALE) / \
+                           ((int32_t)CURTAIN_T_TICKS - (int32_t)CURTAIN_TA_TICKS))
 #define CURTAIN_ACCEL_Q   (CURTAIN_VMAX_Q / (int32_t)CURTAIN_TA_TICKS)
 /* ========================================== */
 
 static CurtainState curtain_state = CURTAIN_STOPPED;
 
-static int32_t position    = 0;   /* 当前估算位置 0~1000 */
-static int32_t target_pos  = 0;   /* 目标位置 0~1000 */
-static int32_t velocity_q  = 0;   /* 定点速度：正开、负关 */
-static int32_t pos_acc     = 0;   /* 位置积分余数累加器 */
+static int32_t position    = 0;
+static int32_t target_pos  = 0;
+static int32_t velocity_q  = 0;
+static int32_t pos_acc     = 0;
 
 static uint32_t run_start_tick = 0;
+static uint32_t last_update_tick = 0;
 
-/* 按键边沿检测 */
 static uint8_t last_key_open  = 0;
 static uint8_t last_key_close = 0;
 static uint8_t last_key_stop  = 0;
-
-/* 确保加速度不为 0 */
-static int32_t get_accel_q(void)
-{
-  int32_t a = CURTAIN_ACCEL_Q;
-  return (a < 1) ? 1 : a;
-}
 
 static int32_t get_vmax_q(void)
 {
@@ -53,72 +45,30 @@ static int32_t get_vmax_q(void)
   return (v < 1) ? 1 : v;
 }
 
+static int32_t get_accel_q(void)
+{
+  int32_t a = CURTAIN_ACCEL_Q;
+  return (a < 1) ? 1 : a;
+}
+
 void Curtain_Init(void)
 {
   curtain_state = CURTAIN_STOPPED;
   velocity_q = 0;
   pos_acc = 0;
+  last_update_tick = HAL_GetTick();
 
-  /* 上电根据限位粗校准 */
   if (Input_LimitOpen())
   {
     position = (int32_t)CURTAIN_POS_MAX;
   }
   else
   {
-    position = 0;   /* 默认按全关处理，之后碰到限位会强制校准 */
+    position = 0;
   }
   target_pos = position;
 
   Motor_Stop();
-}
-
-void Curtain_Open(void)
-{
-  if (Input_LimitOpen())
-  {
-    position = (int32_t)CURTAIN_POS_MAX;
-    target_pos = position;
-    velocity_q = 0;
-    pos_acc = 0;
-    Motor_Stop();
-    curtain_state = CURTAIN_STOPPED;
-    return;
-  }
-
-  if (curtain_state == CURTAIN_STOPPED || curtain_state == CURTAIN_FAULT)
-  {
-    velocity_q = 0;
-    pos_acc = 0;
-  }
-
-  target_pos = (int32_t)CURTAIN_POS_MAX;
-  curtain_state = CURTAIN_OPENING;
-  run_start_tick = HAL_GetTick();
-}
-
-void Curtain_Close(void)
-{
-  if (Input_LimitClose())
-  {
-    position = 0;
-    target_pos = 0;
-    velocity_q = 0;
-    pos_acc = 0;
-    Motor_Stop();
-    curtain_state = CURTAIN_STOPPED;
-    return;
-  }
-
-  if (curtain_state == CURTAIN_STOPPED || curtain_state == CURTAIN_FAULT)
-  {
-    velocity_q = 0;
-    pos_acc = 0;
-  }
-
-  target_pos = 0;
-  curtain_state = CURTAIN_CLOSING;
-  run_start_tick = HAL_GetTick();
 }
 
 void Curtain_Stop(void)
@@ -127,6 +77,91 @@ void Curtain_Stop(void)
   velocity_q = 0;
   pos_acc = 0;
   curtain_state = CURTAIN_STOPPED;
+}
+
+void Curtain_SetTargetPercent(uint8_t percent)
+{
+  if (percent > 100U) percent = 100U;
+
+  int32_t new_target = (int32_t)percent * 10;
+
+  if (new_target == position)
+  {
+    Curtain_Stop();
+    target_pos = position;
+    return;
+  }
+
+  /* 运行中朝同一目标继续时，不重置超时保护 */
+  if (target_pos == new_target &&
+      ((new_target > position && curtain_state == CURTAIN_OPENING) ||
+       (new_target < position && curtain_state == CURTAIN_CLOSING)))
+  {
+    return;
+  }
+
+  target_pos = new_target;
+  curtain_state = (new_target > position) ? CURTAIN_OPENING : CURTAIN_CLOSING;
+  run_start_tick = HAL_GetTick();
+}
+
+void Curtain_Open(void)
+{
+  if (Input_LimitOpen())
+  {
+    position = (int32_t)CURTAIN_POS_MAX;
+    target_pos = position;
+    Curtain_Stop();
+    return;
+  }
+
+  /* 已经在打开且目标是全开：不重置超时 */
+  if (curtain_state == CURTAIN_OPENING && target_pos == (int32_t)CURTAIN_POS_MAX)
+  {
+    return;
+  }
+
+  target_pos = (int32_t)CURTAIN_POS_MAX;
+
+  if (curtain_state != CURTAIN_OPENING)
+  {
+    if (curtain_state == CURTAIN_STOPPED || curtain_state == CURTAIN_FAULT)
+    {
+      velocity_q = 0;
+      pos_acc = 0;
+    }
+    curtain_state = CURTAIN_OPENING;
+    run_start_tick = HAL_GetTick();
+  }
+}
+
+void Curtain_Close(void)
+{
+  if (Input_LimitClose())
+  {
+    position = 0;
+    target_pos = 0;
+    Curtain_Stop();
+    return;
+  }
+
+  if (curtain_state == CURTAIN_CLOSING && target_pos == 0)
+  {
+    return;
+  }
+
+  target_pos = 0;
+
+  if (curtain_state != CURTAIN_CLOSING)
+  {
+    if (curtain_state == CURTAIN_STOPPED || curtain_state == CURTAIN_FAULT)
+    {
+      velocity_q = 0;
+      pos_acc = 0;
+    }
+    curtain_state = CURTAIN_CLOSING;
+    run_start_tick = HAL_GetTick();
+  }
 }
 
 CurtainState Curtain_GetState(void)
@@ -141,7 +176,6 @@ uint16_t Curtain_GetPositionPermille(void)
 
 uint8_t Curtain_GetPositionPercent(void)
 {
-  /* 0~1000 → 0~100%，四舍五入 */
   int32_t pct = (position + 5) / 10;
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
@@ -153,8 +187,8 @@ int32_t Curtain_GetVelocityQ(void)
   return velocity_q;
 }
 
-/* 梯形速度更新 + 定点位置积分 */
-static void curtain_motion_update(void)
+/* dt_ms 是按实际调用间隔积分的毫秒数 */
+static void curtain_motion_update(int32_t dt_ms)
 {
   int32_t vmax_q  = get_vmax_q();
   int32_t accel_q = get_accel_q();
@@ -170,10 +204,9 @@ static void curtain_motion_update(void)
     return;
   }
 
-  int32_t dir = (rem > 0) ? 1 : -1;   /* +1 开，-1 关 */
+  int32_t dir = (rem > 0) ? 1 : -1;
 
   int32_t abs_v = (velocity_q >= 0) ? velocity_q : -velocity_q;
-  /* 减速距离估算：v^2 / (2*a*SCALE)，单位：位置单位 0~1000 */
   int32_t stop_dist = (abs_v * abs_v) / (2 * accel_q * CURTAIN_VEL_SCALE);
 
   int32_t accel_cmd = 0;
@@ -182,12 +215,10 @@ static void curtain_motion_update(void)
   {
     if (velocity_q < 0)
     {
-      /* 当前在反转，先向 0 制动 */
       accel_cmd = accel_q;
     }
     else if (velocity_q > 0 && rem <= stop_dist)
     {
-      /* 接近目标，减速 */
       accel_cmd = -accel_q;
     }
     else if (velocity_q < vmax_q)
@@ -211,27 +242,35 @@ static void curtain_motion_update(void)
     }
   }
 
+  int32_t old_v = velocity_q;
   velocity_q += accel_cmd;
   if (velocity_q >  vmax_q) velocity_q =  vmax_q;
   if (velocity_q < -vmax_q) velocity_q = -vmax_q;
 
-  /* 定点位置积分：pos_acc += v_q，余数保留 */
-  pos_acc += velocity_q;
-  int32_t dp = pos_acc / CURTAIN_VEL_SCALE;
-  pos_acc %= CURTAIN_VEL_SCALE;
+  /* 方向过零反转：本拍先停一下，作为 10ms 死区 */
+  if ((old_v > 0 && velocity_q < 0) || (old_v < 0 && velocity_q > 0))
+  {
+    Motor_Stop();
+    return;
+  }
+
+  if (velocity_q == 0)
+  {
+    Motor_Stop();
+    return;
+  }
+
+  /* 按实际 dt 积分：velocity_q 单位是“每 10ms 的位置千分单位” */
+  pos_acc += velocity_q * dt_ms;
+
+  int32_t divisor = CURTAIN_VEL_SCALE * (int32_t)CURTAIN_DT_MS;
+  int32_t dp = pos_acc / divisor;
+  pos_acc %= divisor;
   position += dp;
 
-  /* 边界处理 */
-  if (position <= 0)
-  {
-    position = 0;
-  }
-  if (position >= (int32_t)CURTAIN_POS_MAX)
-  {
-    position = (int32_t)CURTAIN_POS_MAX;
-  }
+  if (position <= 0) position = 0;
+  if (position >= (int32_t)CURTAIN_POS_MAX) position = (int32_t)CURTAIN_POS_MAX;
 
-  /* 到达目标或越过目标：停 */
   if ((dir > 0 && position >= target_pos) ||
       (dir < 0 && position <= target_pos))
   {
@@ -243,33 +282,35 @@ static void curtain_motion_update(void)
     return;
   }
 
-  /* 速度映射到 PWM：保留最小启动占空比 */
   int32_t abs_v_now = (velocity_q >= 0) ? velocity_q : -velocity_q;
-  if (abs_v_now == 0)
-  {
-    Motor_Stop();
-    return;
-  }
-
   uint32_t pwm = (uint32_t)CURTAIN_PWM_MIN +
-                 ((uint32_t)abs_v_now * (CURTAIN_PWM_MAX - CURTAIN_PWM_MIN)) / (uint32_t)vmax_q;
+                 ((uint32_t)abs_v_now * (CURTAIN_PWM_MAX - CURTAIN_PWM_MIN)) /
+                 (uint32_t)vmax_q;
   if (pwm > 100U) pwm = 100U;
 
   if (velocity_q > 0)
-  {
     Motor_Drive(1U, (uint8_t)pwm);
-  }
   else
-  {
     Motor_Drive(2U, (uint8_t)pwm);
-  }
 }
 
 void Curtain_Update(void)
 {
   uint32_t now = HAL_GetTick();
 
-  /* 1. 本地按键边沿检测 */
+  /* 实测 dt，限制在 5~50ms，防止异常 */
+  int32_t dt_ms = (int32_t)(now - last_update_tick);
+  if (dt_ms == 0 || dt_ms > 50)
+  {
+    dt_ms = (int32_t)CURTAIN_DT_MS;
+  }
+  else if (dt_ms < 5)
+  {
+    dt_ms = 5;
+  }
+  last_update_tick = now;
+
+  /* 1. 按键边沿 */
   uint8_t k_open  = Input_KeyOpen();
   uint8_t k_close = Input_KeyClose();
   uint8_t k_stop  = Input_KeyStop();
@@ -316,9 +357,9 @@ void Curtain_Update(void)
     return;
   }
 
-  /* 4. 运行中更新梯形速度与位置积分 */
+  /* 4. 运行中更新运动 */
   if (curtain_state == CURTAIN_OPENING || curtain_state == CURTAIN_CLOSING)
   {
-    curtain_motion_update();
+    curtain_motion_update(dt_ms);
   }
 }

@@ -2,9 +2,8 @@
 #define __UART_COMM_H
 
 #include "main.h"
-#include "cmsis_os2.h"
+#include "cmsis_os.h"
 
-/* 串口命令队列：元素为 uint16_t，高8位 CMD，低8位 DATA */
 extern osMessageQueueId_t curtainCmdQueue;
 
 void UartComm_Init(void);

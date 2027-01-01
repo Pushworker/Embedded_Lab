@@ -49,6 +49,12 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+osThreadId_t displayTaskHandle;
+const osThreadAttr_t displayTask_attributes = {
+  .name = "displayTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityBelowNormal,
+};
 osThreadId_t controlTaskHandle;
 const osThreadAttr_t controlTask_attributes = {
   .name = "controlTask",
@@ -76,6 +82,7 @@ const osThreadAttr_t heartbeatTask_attributes = {
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
+void StartDisplayTask(void *argument);
 void StartControlTask(void *argument);
 void StartCommTask(void *argument);
 /* USER CODE END FunctionPrototypes */
@@ -117,6 +124,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
+  displayTaskHandle = osThreadNew(StartDisplayTask, NULL, &displayTask_attributes);
   controlTaskHandle = osThreadNew(StartControlTask, NULL, &controlTask_attributes);
   commTaskHandle = osThreadNew(StartCommTask, NULL, &commTask_attributes);
   /* USER CODE END RTOS_THREADS */
@@ -147,14 +155,30 @@ void StartHeartbeatTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+void StartDisplayTask(void *argument)
+{
+  /* USER CODE BEGIN StartDisplayTask */
+  uint32_t tick = osKernelGetTickCount();
+
+  for (;;)
+  {
+    OLED_ShowCurtainStatus((uint8_t)Curtain_GetState());
+    tick += 300U;
+    osDelayUntil(tick);
+  }
+  /* USER CODE END StartDisplayTask */
+}
 
 void StartCommTask(void *argument)
 {
   /* USER CODE BEGIN StartCommTask */
+  uint32_t tick = osKernelGetTickCount();
+
   for (;;)
   {
     UartComm_Process();
-    osDelay(10);
+    tick += 10U;
+    osDelayUntil(tick);
   }
   /* USER CODE END StartCommTask */
 }
@@ -162,15 +186,14 @@ void StartCommTask(void *argument)
 void StartControlTask(void *argument)
 {
   /* USER CODE BEGIN StartControlTask */
-  uint32_t last_oled_tick = 0;
   uint32_t last_blink_tick = 0;
+  uint32_t tick = osKernelGetTickCount();
 
   for (;;)
   {
     uint32_t now = HAL_GetTick();
     uint16_t packet;
 
-    /* 1. 处理串口队列发来的窗帘命令 */
     while (osMessageQueueGet(curtainCmdQueue, &packet, NULL, 0U) == osOK)
     {
       uint8_t cmd  = (uint8_t)(packet >> 8);
@@ -178,9 +201,13 @@ void StartControlTask(void *argument)
 
       if (cmd == CMD_CURTAIN)
       {
-        if (data == CURTAIN_OPEN)       Curtain_Open();
-        else if (data == CURTAIN_CLOSE) Curtain_Close();
-        else                            Curtain_Stop();
+        if (data & 0x80U)
+        {
+          Curtain_SetTargetPercent((uint8_t)(data & 0x7FU));
+        }
+        else if (data == CURTAIN_OPEN)       Curtain_Open();
+        else if (data == CURTAIN_CLOSE)      Curtain_Close();
+        else                                 Curtain_Stop();
       }
       else if (cmd == CMD_MOTOR)
       {
@@ -190,11 +217,9 @@ void StartControlTask(void *argument)
       }
     }
 
-    /* 2. 本地输入与状态机 */
     Input_Update();
     Curtain_Update();
 
-    /* 3. PC13 状态指示 */
     CurtainState cur = Curtain_GetState();
     if (cur == CURTAIN_FAULT)
     {
@@ -213,14 +238,8 @@ void StartControlTask(void *argument)
       HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
     }
 
-    /* 4. OLED 300ms 刷新 */
-    if (now - last_oled_tick >= 300U)
-    {
-      last_oled_tick = now;
-      OLED_ShowCurtainStatus((uint8_t)cur);
-    }
-
-    osDelay(10);
+    tick += 10U;
+    osDelayUntil(tick);
   }
   /* USER CODE END StartControlTask */
 }
